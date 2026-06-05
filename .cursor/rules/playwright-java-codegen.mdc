@@ -1,0 +1,53 @@
+---
+description: Playwright MCP で探索した操作を Java テストとして保存する
+globs: src/test/java/com/example/playwright/**/*.java
+alwaysApply: false
+---
+
+# Playwright MCP → Java コード生成
+
+## ワークフロー
+
+1. **Playwright MCP** でブラウザ操作を実行する（Edge、`config/playwright-mcp.json`）
+2. 操作が成功したら、同等の **Java Playwright** コードに変換する
+3. `src/test/java/com/example/playwright/generated/` に JUnit 5 テストとして保存する
+4. `mvn test` で動作確認する
+
+## 保存ルール
+
+- クラス名: 操作内容を表す PascalCase + `Test`（例: `LoginFlowTest`）
+- `BaseEdgeTest` を継承し、`page` を使う
+- Edge は `PlaywrightEdge.launch()` 経由（`setChannel("msedge")`）— テスト内でブラウザを起動しない
+- 1 テストメソッド = 1 つのユーザー操作シナリオ
+
+## TypeScript → Java 変換
+
+MCP の codegen は TypeScript。以下のパターンで Java に写す:
+
+| TypeScript (MCP) | Java |
+|---|---|
+| `await page.goto(url)` | `page.navigate(url)` |
+| `await page.getByRole('button', { name: 'OK' }).click()` | `page.getByRole(AriaRole.BUTTON, new Page.GetByRoleOptions().setName("OK")).click()` |
+| `await page.getByPlaceholder('...').fill('x')` | `page.getByPlaceholder("...").fill("x")` |
+| `await page.getByText('...').click()` | `page.getByText("...").click()` |
+| `await page.locator('#id').click()` | `page.locator("#id").click()` |
+| `await expect(...).toBeVisible()` | `assertTrue(page.locator(...).isVisible())` |
+
+## 自然言語での指示例
+
+ユーザーが次のように依頼した場合:
+
+> TodoMVC を開いて「買い物」と入力して Enter。Java コードとして保存して。
+
+1. MCP で操作を実行・確認
+2. 上記変換ルールで Java 化
+3. `generated/TodoAddItemTest.java` を作成
+4. `mvn test -Dtest=TodoAddItemTest` を実行して確認
+
+## 注意
+
+- MCP の `--browser=msedge` / `channel: msedge` と Java 側の `PlaywrightEdge` で同じブラウザを使う
+- セレクタは MCP が返した locator（role, name, placeholder 等）を優先する
+- ハードコードされた `ref=e5` など MCP 内部参照は Java コードに含めない
+- スクリーンショットは各画面で **初期表示**（`saveScreenInitial`）と **入力・操作後**（`saveScreenAfterInput`）の 2 点を保存する
+- ファイル名の番号（`sequence`）はテスト全体で **一意かつ昇順**（`01-login-initial` → `02-login-after-input` → `03-inventory-initial` …）にし、ソートで操作順になるようにする

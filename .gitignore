@@ -1,0 +1,13 @@
+target/
+.idea/
+*.iml
+.classpath
+.project
+.settings/
+.vscode/
+*.log
+playwright-report/
+test-results/
+.mcp-output/
+page-*.yml
+screenshots/
