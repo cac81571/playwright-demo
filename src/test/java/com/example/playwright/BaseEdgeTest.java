@@ -67,7 +67,11 @@ public abstract class BaseEdgeTest {
 
   /**
    * PNG スクリーンショットと、同じベース名の {@code .txt}（{@code body} クローンの {@code innerText}）を保存する。
-   * クローン上でフォーム要素・ボタンを現在値のテキストに差し替え、通常の {@code innerText} に値が含まれるようにする。
+   * クローン上でフォーム要素を現在値のテキストに差し替え、通常の {@code innerText} に値が含まれるようにする。
+   *
+   * <p>置換記号: {@code (値)} 入力・編集可能テキスト, {@code [ラベル]} ボタン類,
+   * {@code ■/□} チェックボックス, {@code ●/○} ラジオ, {@code [選択肢▽]} プルダウン,
+   * {@code (—)} 空欄, パスワードは {@code (*…)} でマスク。
    */
   protected void saveScreenshotWithBodyText(Path screenshotPath) throws Exception {
     Files.createDirectories(screenshotPath.getParent());
@@ -97,6 +101,7 @@ public abstract class BaseEdgeTest {
         document.documentElement.appendChild(holder);
 
         try {
+          const EMPTY = '(—)';
           const isVisible = (el) => {
             const style = window.getComputedStyle(el);
             return style.display !== 'none'
@@ -106,6 +111,24 @@ public abstract class BaseEdgeTest {
           const replaceWithText = (target, text) => {
             target.replaceWith(document.createTextNode(text));
           };
+          const asValue = (text) => (text ? '(' + text + ')' : EMPTY);
+          const asAction = (text) => '[' + (text || '—') + ']';
+          const fieldHint = (el) =>
+              (el.placeholder || el.getAttribute('aria-label') || '').trim();
+          const textInputValue = (value, el) => {
+            const trimmed = (value ?? '').trim();
+            if (trimmed) return asValue(trimmed);
+            const hint = fieldHint(el);
+            return hint ? asValue('— ' + hint) : EMPTY;
+          };
+          const maskPassword = (value, el) => {
+            const trimmed = (value ?? '').trim();
+            if (!trimmed) {
+              const hint = fieldHint(el);
+              return hint ? asValue('— ' + hint) : EMPTY;
+            }
+            return asValue('*'.repeat(Math.min(trimmed.length, 12)));
+          };
 
           const origFields = body.querySelectorAll('input, textarea, select, button');
           const replicaFields = replica.querySelectorAll('input, textarea, select, button');
@@ -114,32 +137,49 @@ public abstract class BaseEdgeTest {
             if (!replicaEl || !isVisible(orig)) return;
 
             if (orig.tagName === 'TEXTAREA') {
-              replaceWithText(replicaEl, '(' + orig.value + ')');
+              replaceWithText(replicaEl, textInputValue(orig.value, orig));
               return;
             }
             if (orig.tagName === 'SELECT') {
               const selected = Array.from(orig.selectedOptions)
                   .map((option) => option.text.trim())
+                  .filter(Boolean)
                   .join(', ');
-              replaceWithText(replicaEl, '[' + selected + '▽]');
+              replaceWithText(replicaEl, selected ? '[' + selected + '▽]' : '[—▽]');
               return;
             }
             if (orig.tagName === 'BUTTON') {
-              replaceWithText(replicaEl, '[' + orig.innerText.trim() + ']');
+              const label = orig.innerText.trim() || orig.value || fieldHint(orig);
+              replaceWithText(replicaEl, asAction(label));
               return;
             }
 
             const type = (orig.getAttribute('type') || 'text').toLowerCase();
             if (['hidden', 'image', 'file'].includes(type)) return;
-            if (type === 'checkbox') {
+            if (type === 'password') {
+              replaceWithText(replicaEl, maskPassword(orig.value, orig));
+            } else if (type === 'checkbox') {
               replaceWithText(replicaEl, orig.checked ? '■' : '□');
             } else if (type === 'radio') {
               replaceWithText(replicaEl, orig.checked ? '●' : '○');
             } else if (['submit', 'button', 'reset'].includes(type)) {
-              replaceWithText(replicaEl, '[' + orig.value + ']');
+              replaceWithText(replicaEl, asAction(orig.value || fieldHint(orig)));
+            } else if (type === 'range') {
+              const max = orig.max || '100';
+              replaceWithText(replicaEl, asValue(orig.value + '/' + max));
             } else {
-              replaceWithText(replicaEl, '(' + orig.value + ')');
+              replaceWithText(replicaEl, textInputValue(orig.value, orig));
             }
+          });
+
+          const origEditables = body.querySelectorAll(
+              '[contenteditable]:not([contenteditable="false"])');
+          const replicaEditables = replica.querySelectorAll(
+              '[contenteditable]:not([contenteditable="false"])');
+          origEditables.forEach((orig, index) => {
+            const replicaEl = replicaEditables[index];
+            if (!replicaEl || !isVisible(orig)) return;
+            replaceWithText(replicaEl, textInputValue(orig.innerText, orig));
           });
 
           return replica.innerText;
